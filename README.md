@@ -1,6 +1,6 @@
 # AI Decision Support Assistant
 
-Explore a fictional grant portfolio in plain English. Ask how many households a program reached, compare regions, or follow monthly credit allocations. Each answer includes a chart, a downloadable table, the SQL statement, and the database execution plan.
+Chat with an assistant about a fictional grant portfolio in plain English. Ask how many households a program reached, compare regions, or follow monthly credit allocations. Each answer includes a chart, a downloadable table, the SQL statement, and the database execution plan.
 
 **Python · Streamlit · SQLite · Optional PostgreSQL and Groq**
 
@@ -23,7 +23,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
-Open [localhost:8501](http://localhost:8501). Select a preset and click **Analyze**. See the [installation guide](docs/setup.md) for optional services and troubleshooting.
+Open [localhost:8501](http://localhost:8501). Send a question in the chat box or click a suggested question. Each reply stays in the conversation with its own charts, table, and SQL. Click **New chat** to clear the session history and follow-up context. See the [installation guide](docs/setup.md) for optional services and troubleshooting.
 
 ## Try a conversation
 
@@ -36,7 +36,7 @@ Open [localhost:8501](http://localhost:8501). Select a preset and click **Analyz
 
 The local parser uses a small English vocabulary. It supports one grouping (month, region, or program) and up to one value per filter. Follow-ups such as **By region** and **Add people** inherit the previous successful plan. New standalone questions start fresh. Optional Groq mode accepts more varied phrasing within the same analysis schema.
 
-![Regional comparison of distinct participants and households](docs/regions.png)
+![Follow-up question comparing credits and households by region](docs/regions.png)
 
 ## Architecture
 
@@ -56,7 +56,7 @@ flowchart TD
     R --> O["Chart · table · CSV · SQL inspector"]
 ```
 
-The model can propose a structured plan. The application selects the allowed columns and expressions, binds filter values separately, and executes the query. Expand **Query and execution plan** to inspect how the database answered a question. The time shown covers query execution and fetching rows.
+The model can propose a structured plan. The application selects the allowed columns and expressions, binds filter values separately, and executes the query. Open the **SQL & plan** tab under a reply to inspect how the database answered a question. The time shown covers query execution and fetching rows.
 
 ## Why the totals work
 
@@ -69,14 +69,14 @@ The seeded generator creates **1,600 fictional households** across three program
 ## Verification
 
 ```bash
-python -m unittest -v test_analysis
+python -m unittest -v
 ```
 
-The tests compare SQL totals with a separate Python calculation, check follow-up behavior and parameter binding, and validate a simulated model response. They require no provider account or PostgreSQL instance.
+The tests exercise the chat interface and compare SQL totals with a separate Python calculation, check follow-up behavior and parameter binding, and validate a simulated model response. They require no provider account or PostgreSQL instance.
 
 | File | Responsibility |
 | --- | --- |
-| [app.py](app.py) | Session state, charts, CSV export, and query inspection |
+| [app.py](app.py) | Chat history, follow-up suggestions, charts, CSV export, and query inspection |
 | [analysis_engine.py](analysis_engine.py) | Planning, validation, SQL generation, and execution |
 | [demo.py](demo.py) | Synthetic records, SQLite setup, and optional PostgreSQL installation |
 | [test_analysis.py](test_analysis.py) | Offline regression tests |

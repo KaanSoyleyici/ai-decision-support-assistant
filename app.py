@@ -15,114 +15,158 @@ dsn = os.getenv("DEMO_POSTGRES_DSN", "")
 configured = bool(os.getenv("GROQ_API_KEY") and os.getenv("GROQ_MODEL"))
 st.markdown("""
 <style>
-.block-container {max-width:1260px;padding:2.3rem 3rem 3.5rem}
-header[data-testid="stHeader"] {background:transparent;height:0}
-h1 {letter-spacing:-1.5px;font-size:2.35rem!important;padding:0 0 .35rem!important}
-h3 {font-size:1.1rem!important;letter-spacing:-.02rem;padding:.2rem 0!important}
-.tag {padding-top:10px;font-size:12px;color:#08685f;letter-spacing:1.8px;font-weight:750}
-.st-key-banner {border-top:4px solid #09786e}
-[data-testid="stMetric"] {border:1px solid #dce5eb;border-radius:14px;background:white;padding:13px 20px}
-[data-testid="stMetricValue"] {font-weight:650;font-size:1.75rem;color:#143853}
-[data-testid="stVerticalBlockBorderWrapper"] {background:white;border-radius:14px}
-[data-testid="stBaseButton-primaryFormSubmit"] {font-weight:600}
-small {color:#50667b}
+.block-container {max-width:980px;padding-top:2rem;padding-bottom:6rem}
+[data-testid="stBottomBlockContainer"] {max-width:980px}
+header[data-testid="stHeader"] {height:0;background:transparent}
+h1 {letter-spacing:-1px;font-size:2rem!important;padding:0!important}
+.tag {font-size:12px;letter-spacing:1.8px;font-weight:750;color:#08685f}
+[data-testid="stChatMessage"] {border-radius:18px;padding:1rem 1.15rem;gap:.85rem}
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+  align-self:flex-end;width:fit-content;max-width:90%;margin-left:auto;
+  background:#def2ee;flex-direction:row-reverse}
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {
+  background:white;border:1px solid #dbe5eb}
+[data-testid="stChatMessageAvatarAssistant"] {background:#096e66;color:white}
+[data-testid="stChatMessageAvatarUser"] {background:#203b54;color:white}
+[data-testid="stChatInput"] {border:1px solid #b6cecf;border-radius:22px}
+[data-testid="stButton"] button {border-radius:20px}
+.st-key-banner {border-bottom:1px solid #dbe5eb;padding-bottom:.65rem}
 </style>
 """, unsafe_allow_html=True)
 
-with st.container(key="banner"):
-    st.markdown('<div class="tag">DECISION LAB &nbsp; / &nbsp; GRANT ANALYTICS</div>', unsafe_allow_html=True)
-    st.title("AI Decision Support Assistant")
-    st.caption("Explore fictional programs across four regions  ·  Synthetic data  ·  January – December 2025")
-
-cloud = False
-if configured:
-    cloud = st.toggle("Use Groq for planning", help="Sends the question and relevant prior plan to Groq.")
-    if cloud:
-        st.caption("Only enter fictional questions. Your prompt and follow-up context will be sent to Groq.")
-
-
-def preset(text):
-    st.session_state.question = text
-
-
-if "question" not in st.session_state:
-    preset(EXAMPLES[0])
-with st.form("question_form", border=False):
-    left, right = st.columns([6, 1])
-    question = left.text_input("Ask about the demo", key="question", label_visibility="collapsed",
-                               max_chars=300, placeholder="Ask a question about 2025")
-    run = right.form_submit_button("Analyze", type="primary", use_container_width=True)
-for col, text, sample in zip(st.columns(4), [
-        "Monthly overview", "Reach by region", "September grants", "Atlas in the North"], EXAMPLES):
-    col.button(text, on_click=preset, args=(sample,), use_container_width=True, help=sample)
-st.caption("Choose an example and select Analyze. Follow up with “By region” or “Add people”.")
-
-if run or "result" not in st.session_state:
-    try:
-        planner = model_plan if cloud else local_plan
-        plan = planner(question, st.session_state.get("prior"))
-        result = execute(plan, dsn)
-        st.session_state.result = (question, plan, result, "Groq" if cloud else "Local")
-        st.session_state.prior = plan
-    except (ValueError, TypeError, KeyError, IndexError):
-        st.warning("Try a 2025 example above. Use one grouping and one value per filter.")
-        st.stop()
-    except Exception:
-        st.error("The analysis could not run. Check the optional connection settings and try again.")
-        st.stop()
-
-prompt, plan, (rows, sql, args, steps, elapsed), mode = st.session_state.result
-if not rows:
-    st.info("No groups matched those filters.")
-    st.stop()
-df = pd.DataFrame(rows)
-group = plan.group
-if group == "period":
-    df[group] = pd.to_datetime(df[group]).dt.strftime("%b")
-labels = {"period": "Month", "program": "Program", "region": "Region",
+LABELS = {"period": "Month", "program": "Program", "region": "Region",
           "people": "People", "households": "Households", "credits": "Credits"}
-metric = "credits" if "credits" in plan.metrics else plan.metrics[0]
-scope = "  ·  ".join([plan.program or "All programs", plan.region or "All regions", plan.month or "2025"])
-st.subheader(prompt)
-st.caption(f"{scope}  ·  {mode} planner  ·  {'PostgreSQL' if dsn else 'SQLite'}")
-if df[list(plan.metrics)].isna().any().any():
-    st.error("Inconsistent grant records. Check the synthetic ledger.")
-    st.stop()
-peak = df.loc[df[metric].idxmax()]
-a, b, c = st.columns(3)
-if metric == "credits":
-    a.metric("Total credits", f"{df[metric].sum():,}")
-else:
-    a.metric(f"Average {metric} per {labels[group].lower()}", f"{df[metric].mean():,.1f}")
-b.metric("Highest " + labels[group].lower(), str(peak[group]))
-c.metric(f"Peak {metric}", f"{peak[metric]:,}")
 
-chart_col, table_col = st.columns([1.48, 1])
-with chart_col, st.container(border=True):
-    st.subheader(f"{labels[metric]} by {labels[group].lower()}")
+
+def reset():
+    for key in ("messages", "prior", "pending"):
+        st.session_state.pop(key, None)
+
+
+def send(text):
+    st.session_state.pending = text
+
+
+def plot(df, group, metric, metrics, key):
+    peak = df[metric].max()
     x = alt.X(f"{group}:N", sort=None, title=None, axis=alt.Axis(labelAngle=0, labelPadding=9))
-    y = alt.Y(f"{metric}:Q", title=None, axis=alt.Axis(format="~s", tickCount=5))
-    base = alt.Chart(df).encode(x=x, y=y, tooltip=[group, *plan.metrics])
+    y = alt.Y(f"{metric}:Q", title=LABELS[metric], axis=alt.Axis(format="~s", tickCount=5))
+    base = alt.Chart(df).encode(x=x, y=y, tooltip=[group, *metrics])
     if group == "period" and len(df) > 1:
         fill = alt.Gradient(gradient="linear", x1=0, x2=0, y1=0, y2=1, stops=[
             alt.GradientStop(color="#87d8ca", offset=0), alt.GradientStop(color="#f7fbfb", offset=1)])
         chart = base.mark_area(color=fill, opacity=.62) + base.mark_line(
             color="#087c71", strokeWidth=3, point=alt.OverlayMarkDef(filled=True, size=56))
     else:
-        chart = base.mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5, size=54).encode(
-            color=alt.condition(alt.datum[metric] == int(peak[metric]), alt.value("#087c71"), alt.value("#6a99b7")))
-    st.altair_chart(chart.properties(height=322 if len(df) > 5 else 225).configure_view(stroke=None).configure_axis(
-        domain=False, gridColor="#e0e9ed", labelColor="#42596e", ticks=False), use_container_width=True)
-with table_col, st.container(border=True):
-    st.subheader("Group details")
-    display = df.rename(columns=labels)
-    st.dataframe(display, hide_index=True, width="stretch", height=min(280, 38+35*len(df)),
-                 key="table_" + "_".join(display.columns),
-                 column_config={labels[m]: st.column_config.NumberColumn(format="localized", width=115)
-                                for m in plan.metrics})
-    st.download_button("Download CSV", display.to_csv(index=False), "synthetic-summary.csv", "text/csv")
-with st.expander(f"Query and execution plan  ·  {elapsed:.1f} ms"):
-    st.code(sql, language="sql")
-    st.write("Bound values", args)
-    st.code("\n".join(steps), language="text")
-    st.caption("Time covers the SELECT and row retrieval. Planning and data generation are excluded.")
+        chart = base.mark_bar(cornerRadiusTopLeft=5, cornerRadiusTopRight=5).encode(
+            color=alt.condition(alt.datum[metric] == int(peak), alt.value("#087c71"), alt.value("#6a99b7")))
+    st.altair_chart(chart.properties(height=190).configure_view(stroke=None).configure_axis(
+        domain=False, gridColor="#e0e9ed", labelColor="#42596e", ticks=False),
+        use_container_width=True, key=key)
+
+
+def answer(question):
+    if question.casefold().strip(" !?.") in {"hi", "hello", "help", "selam", "merhaba"}:
+        return {"text": "Hi! Try “Show monthly people for Atlas” and then “By region”."}
+    try:
+        planner = model_plan if cloud else local_plan
+        plan = planner(question, st.session_state.get("prior"))
+        rows, sql, args, steps, elapsed = execute(plan, dsn)
+        if not rows:
+            return {"text": "I found no matching groups. Try a different month or region."}
+        df = pd.DataFrame(rows)
+        if df[list(plan.metrics)].isna().any().any():
+            return {"text": "I found conflicting grant records. Please check the demo ledger."}
+        if plan.group == "period":
+            df["period"] = pd.to_datetime(df["period"]).dt.strftime("%b")
+        lead = "credits" if "credits" in plan.metrics else plan.metrics[0]
+        facts = []
+        if lead == "credits":
+            facts.append(f"The grants total **{df[lead].sum():,} credits**.")
+        for metric in plan.metrics:
+            peak = df.loc[df[metric].idxmax()]
+            if len(df) == 1:
+                if metric != "credits":
+                    facts.append(f"I counted **{peak[metric]:,} {metric}**.")
+            elif metric == "credits":
+                facts.append(f"**{peak[plan.group]}** had the largest allocation at {peak[metric]:,} credits.")
+            else:
+                facts.append(f"**{peak[plan.group]}** reached the most {metric} "
+                             f"({peak[metric]:,}).")
+        scope = " · ".join([plan.program or "All programs", plan.region or "All regions",
+                            plan.month or "2025", "Groq" if cloud else "Local",
+                            "PostgreSQL" if dsn else "SQLite"])
+        st.session_state.prior = plan
+        return dict(text=" ".join(facts), plan=plan, df=df, lead=lead, scope=scope,
+                    sql=sql, args=args, steps=steps, elapsed=elapsed)
+    except (ValueError, TypeError, KeyError, IndexError):
+        return {"text": "I couldn't interpret that. Try one grouping, such as “Compare people by region in 2025”."}
+    except Exception:
+        return {"text": "I couldn't run this analysis. Check the optional connection settings and try again."}
+
+
+def render(reply, index):
+    st.markdown(reply["text"])
+    if "plan" not in reply:
+        return
+    plan, df = reply["plan"], reply["df"]
+    st.caption(reply["scope"])
+    order = sorted(plan.metrics, key=lambda m: m != reply["lead"])
+    tabs = st.tabs([LABELS[m] for m in order] + ["Table", "SQL & plan"])
+    for tab, metric in zip(tabs, order):
+        with tab:
+            plot(df, plan.group, metric, plan.metrics, f"chart_{index}_{metric}")
+    with tabs[-2]:
+        table = df.rename(columns=LABELS)
+        st.dataframe(table, hide_index=True, width="stretch", key=f"rows_{index}")
+        st.download_button("Download CSV", table.to_csv(index=False), "synthetic-summary.csv",
+                           "text/csv", key=f"csv_{index}", on_click="ignore")
+    with tabs[-1]:
+        st.code(reply["sql"], language="sql")
+        st.write("Bound values", reply["args"])
+        st.code("\n".join(reply["steps"]), language="text")
+        st.caption(f"Query and row retrieval took {reply['elapsed']:.1f} ms.")
+
+
+with st.container(key="banner"):
+    st.markdown('<div class="tag">DECISION LAB &nbsp; / &nbsp; GRANT ANALYTICS</div>', unsafe_allow_html=True)
+    title, clear = st.columns([5, 1])
+    title.title("AI Decision Support Assistant")
+    clear.button("New chat", on_click=reset, use_container_width=True)
+    st.caption("Synthetic data  ·  Three programs across four regions  ·  January – December 2025")
+
+cloud = configured and st.toggle("Use Groq for planning")
+if cloud:
+    st.caption("Your question and relevant prior plan will be sent to Groq. Use fictional data only.")
+
+messages = st.session_state.setdefault("messages", [])
+typed = st.chat_input("Ask about people, households or credits…", max_chars=300)
+question = (typed or st.session_state.pop("pending", "")).strip()
+with st.chat_message("assistant"):
+    st.markdown("Hi! I can help you explore the 2025 grants. **What would you like to know?**")
+    if not messages and not question:
+        for i, example in enumerate(EXAMPLES):
+            st.button(example, key=f"example_{i}", on_click=send, args=(example,))
+
+for index, (prompt, reply) in enumerate(messages):
+    with st.chat_message("user"):
+        st.text(prompt)
+    with st.chat_message("assistant"):
+        render(reply, index)
+
+if question:
+    with st.chat_message("user"):
+        st.text(question)
+    with st.chat_message("assistant"):
+        with st.spinner("Checking the grant ledger…"):
+            reply = answer(question)
+        render(reply, len(messages))
+    messages.append((question, reply))
+
+prior = st.session_state.get("prior")
+if prior:
+    options = [label for group, label in (("region", "By region"), ("program", "By program"),
+                                          ("period", "By month")) if prior.group != group]
+    options += ["Add " + m for m in ("people", "households", "credits") if m not in prior.metrics]
+    for column, label in zip(st.columns(len(options)), options):
+        column.button(label, key="follow_" + label, on_click=send, args=(label,), use_container_width=True)

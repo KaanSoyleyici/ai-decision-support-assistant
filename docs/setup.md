@@ -9,7 +9,7 @@ Use Python 3.11 and a terminal in the repository root. Keep the virtual environm
 ```powershell
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m unittest -v test_analysis
+.\.venv\Scripts\python.exe -m unittest -v
 .\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1
 ```
 
@@ -19,11 +19,11 @@ py -3.11 -m venv .venv
 python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m unittest -v test_analysis
+python -m unittest -v
 python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
-Visit [the local app](http://localhost:8501). Use Ctrl+C in the terminal to stop the server. SQLite rebuilds a deterministic ledger in memory for each analysis. No local database file is required.
+Visit [the local app](http://localhost:8501). Send a question at the bottom of the chat. Use **Table** to export a reply, **SQL & plan** to inspect the query, and **New chat** to reset the conversation. Use Ctrl+C in the terminal to stop the server. SQLite rebuilds a deterministic ledger in memory for each analysis. No local database file is required.
 
 ## Optional AI planner
 
@@ -55,7 +55,7 @@ The demo ledger is static. If you edit the synthetic records, run `REFRESH MATER
 
 | Symptom | Check |
 | --- | --- |
-| Unsupported question | Start with a preset and use one grouping at a time. The demo only covers 2025. |
+| Unsupported question | Select a suggested question and use one grouping at a time. The demo only covers 2025. |
 | Missing AI toggle | Both Groq variables must be set before starting the app. |
 | Connection error | Check the reader role and its grants, or clear the optional settings and try SQLite. |
 | Port 8501 is busy | Add `--server.port 8502` to the launch command and visit port 8502. |
